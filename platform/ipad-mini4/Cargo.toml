@@ -24,3 +24,5 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
+# Style rules new or wider in Rust 1.100, as in the other platforms.
+chunks_exact_to_as_chunks = "allow"

@@ -3755,7 +3755,7 @@ a008e872841be4931efc30d5fadb1ebfadbfedaca08c1399e991d28f53a43027  100644  platfo
 16ae20cfaf79d10ed0618affb62543c1b6899f36a0976f544421327ce39d2f87  100644  platform/hosted/tests/version.rs
 09dfd988c81726e9cb7356a4ef2ed9fdcd20109798903eb63d74c7c975f2c810  100644  platform/hosted/tests/zero_alloc.rs
 562202e8ac77fe890cfc30d9898da7b86948710037cf50f93485ee95764fd436  100644  platform/ipad-mini4/Cargo.lock
-37a6a7d69b9830b2a8d3e9da0e160f4a717ff48f2579e283082d6cd13cca3886  100644  platform/ipad-mini4/Cargo.toml
+b491261ba207efef1ec03c8f772be99d42eb78a22fabfc965338ff4a8268752b  100644  platform/ipad-mini4/Cargo.toml
 8768b00c12d2f24fad914bba64737d7ac96b4c3e1a7db9d5151629b8eb250679  100644  platform/ipad-mini4/THIRD-PARTY.md
 8897ed0c11657be969fb5a7e3bb6515d2cf7094f56524ed99c4b791a6cacd6ad  100644  platform/ipad-mini4/src/backlight.rs
 9477ca9782916c4c6ad043fd91faddca05ae2af93aae9bf7ea7d5da18234bc08  100644  platform/ipad-mini4/src/charge.rs
