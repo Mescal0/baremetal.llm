@@ -109,6 +109,10 @@ pub struct Record {
     pub peak_heap_bytes: Measured<u64>,
     /// Of the process since it started, so it only grows.
     pub process_peak_rss_bytes: Measured<u64>,
+    /// By the whole process during this run, weights included. Data served by
+    /// the system's file cache is not counted.
+    pub disk_read_bytes: Measured<u64>,
+    pub disk_written_bytes: Measured<u64>,
     pub page_hit_rate: Measured<f64>,
     pub dropped_tokens: u64,
     pub recall: DepthRecall,
@@ -147,6 +151,8 @@ impl Record {
             traffic_bytes_per_token: Err(why),
             peak_heap_bytes: Err(why),
             process_peak_rss_bytes: Err(why),
+            disk_read_bytes: Err(why),
+            disk_written_bytes: Err(why),
             page_hit_rate: Err(why),
             dropped_tokens: 0,
             recall: DepthRecall::default(),
@@ -165,7 +171,7 @@ impl Record {
             .fold(0, |a, (_, b)| a.saturating_add(*b))
     }
 
-    fn measures(&self) -> [(&'static str, Result<Json, &'static str>); 15] {
+    fn measures(&self) -> [(&'static str, Result<Json, &'static str>); 17] {
         let f = |m: Measured<f64>| m.map(Json::Float);
         let u = |m: Measured<u64>| m.map(Json::Int);
         [
@@ -179,6 +185,8 @@ impl Record {
             ("traffic_bytes_per_token", f(self.traffic_bytes_per_token)),
             ("peak_heap_bytes", u(self.peak_heap_bytes)),
             ("process_peak_rss_bytes", u(self.process_peak_rss_bytes)),
+            ("disk_read_bytes", u(self.disk_read_bytes)),
+            ("disk_written_bytes", u(self.disk_written_bytes)),
             ("page_hit_rate", f(self.page_hit_rate)),
             ("nll", f(self.nll)),
             ("max_logit_diff", f(self.max_logit_diff)),

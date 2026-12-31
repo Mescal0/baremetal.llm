@@ -1240,6 +1240,13 @@ enum BatchOutput<'o> {
         h_nextn: &'o mut [f32],
         want_logits: bool,
     },
+    /// A part of the layers (`Session::run_shard`): `rows` come from the part
+    /// before this one, in place of the tokens' own; without logits,
+    /// [`State::rows`] are for the next.
+    Shard {
+        rows: Option<&'o [f32]>,
+        want_logits: bool,
+    },
 }
 
 /// Session scratch. `x`, `xb`, `proj`, `ba`, `k`, `v`, `gate`, `up`, `mix`
@@ -5750,6 +5757,44 @@ impl Qwen35State {
         true
     }
 
+    /// What the last layer gave for the last batch: its first `len` numbers.
+    pub(crate) fn rows(&self, len: usize) -> &[f32] {
+        &self.scratch.x[..len]
+    }
+
+    /// [`Self::forward_batch`] over a part of the layers.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn forward_shard(
+        &mut self,
+        w: &Qwen35Weights<'_>,
+        tokens: &[u32],
+        rows: Option<&[f32]>,
+        base_pos: usize,
+        phase: PlacementPhase,
+        want_logits: bool,
+        exec: &CpuExecutor<'_, dyn Backend + '_>,
+        pool: &dyn WorkerPool,
+        stats: Option<&ScheduleStats>,
+        node_ops: &mut [u64; MAX_BACKENDS],
+        matmul_ops: &mut [u64; MAX_BACKENDS],
+        hook: &mut dyn FnMut(usize) -> bool,
+    ) -> Result<(), InferenceError> {
+        self.forward_graph_output(
+            w,
+            tokens,
+            base_pos,
+            phase,
+            BatchOutput::Shard { rows, want_logits },
+            exec,
+            pool,
+            stats,
+            None,
+            node_ops,
+            matmul_ops,
+            hook,
+        )
+    }
+
     pub(crate) fn logits(&self) -> &[f32] {
         self.scratch.logits.as_slice()
     }
@@ -6059,8 +6104,16 @@ impl Qwen35State {
         };
         let staging_slice = staging.as_slice();
 
-        let token_embd = qwen_resident(&w.token_embd)?;
+        if let BatchOutput::Shard {
+            rows: Some(rows), ..
+        } = &mode
         {
+            x.get_mut(..n * d)
+                .filter(|x| x.len() == rows.len())
+                .ok_or_else(qwen_graph_error)?
+                .copy_from_slice(rows);
+        } else {
+            let token_embd = qwen_resident(&w.token_embd)?;
             let mut embed_exec = QwenEmbedExecutor {
                 backend,
                 counters,
@@ -6231,7 +6284,7 @@ impl Qwen35State {
         let output_weight = qwen_resident(&w.output)?;
         let qrow = d / 32 * Q8_0_BLOCK_BYTES;
         match mode {
-            BatchOutput::Plain { want_logits } => {
+            BatchOutput::Plain { want_logits } | BatchOutput::Shard { want_logits, .. } => {
                 if !want_logits {
                     return Ok(());
                 }
@@ -7042,6 +7095,7 @@ impl Qwen35State {
                     staging,
                 )?;
             }
+            BatchOutput::Shard { .. } => return Err(qwen_graph_error()),
             BatchOutput::Verify { h_nextn, argmax } => {
                 for (ti, slot) in argmax[..n].iter_mut().enumerate() {
                     let row = ti * d..(ti + 1) * d;

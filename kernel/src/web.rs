@@ -182,8 +182,7 @@ impl Web {
         }
         // Nobody gets in before a person switches it on and makes a key on the
         // page, or gave this start the hash of one made before.
-        web.server
-            .offer_api(|out| crate::random::fill(out).is_ok());
+        web.server.offer_api(|out| crate::random::fill(out).is_ok());
         let kept = words(bootargs).find_map(|w| w.strip_prefix("bmllm.api_key="));
         let kept = kept.map(from_hex);
         match kept {

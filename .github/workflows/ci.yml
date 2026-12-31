@@ -76,6 +76,7 @@ jobs:
           set -euo pipefail
           (cd platform/qemu-virt && cargo test --quiet)
           (cd platform/alioth && cargo test --quiet)
+          (cd platform/ipad-mini4 && cargo test --quiet)
 
   nostd:
     name: no_std and ARM64 kernel build

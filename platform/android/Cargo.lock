@@ -122,6 +122,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-worker"
+version = "0.1.0"
+dependencies = [
+ "compute",
+ "inference-core",
+ "model-format",
+ "platform-api",
+ "tokenizer",
+]
+
+[[package]]
 name = "exec-graph"
 version = "0.1.0"
 dependencies = [
@@ -335,6 +346,7 @@ dependencies = [
  "compute",
  "context-lab",
  "context-memory",
+ "device-worker",
  "exec-planner",
  "gpu-offload",
  "inference-core",

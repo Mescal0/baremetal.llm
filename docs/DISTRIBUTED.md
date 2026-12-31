@@ -2,6 +2,8 @@
 
 Choose by workload. For many independent prompts, use the API pool. To experiment with splitting one dense Llama model, use the two-stage pipeline. These commands run from the repository root with Python 3.9 or later.
 
+`tools/devices/devices.py` does both of the following with one command, also with an iPad mini 4: [how to](../tools/devices/README.md).
+
 ## Independent prompts
 
 Each worker needs a complete model. Follow [API setup](phase36/OPENAI-API.md) and [peer configuration](phase41/README.md). Put trusted endpoints in a local JSON file outside the checkout. Set the named key variables privately. Every eligible worker can see prompts and retries. Use isolated USB or protected transport.

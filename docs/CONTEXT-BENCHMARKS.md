@@ -80,6 +80,25 @@ writes the tables from their JSON. The records are in `docs/phase71` and
 - p95 and p99 of `horizon` are several times its median: some tokens refresh
   the page choice.
 
+### Disk reads and the page index (2026-12-31)
+
+SmolLM2 135M Instruct Q8_0 on an Apple M5, `horizon`, pages in files, one
+needle document of 8192 tokens. macOS keeps page files in its file cache, so by
+default a run reads almost nothing from the disk. `--uncached` turns that off:
+
+| pages of 64 tokens | reads, tokens/s | writes, tokens/s | read from disk |
+|---|---|---|---|
+| default | 905 | 187 | 0.07 MB |
+| `--uncached` | 789 | 133 | 448 MB |
+
+The answers were the same. Chats keep the cache.
+
+An index with one entry a page was tried in place of merged entries, on 512
+pages of 16 tokens with six documents, all with `--uncached`: 8 of 24 needles
+with 64 entries, 8 with 256, 6 with 512, at about 200, 142 and 128 tokens per
+second. So the limit of 1024 entries stays. Not tried: pages of 64 tokens past
+65,536 tokens, where that limit starts to merge.
+
 ## What was not measured
 
 - `hybrid`. Its pages are those of `horizon`, but its factual memory was never

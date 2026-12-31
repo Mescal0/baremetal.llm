@@ -70,6 +70,9 @@ fn read_line(platform: &KernelPlatform, out: &mut String) {
     let mut pending_need = 0usize;
     loop {
         let Some(b) = platform.read_byte() else {
+            #[cfg(feature = "ipad-mini4")]
+            platform.rest();
+            #[cfg(not(feature = "ipad-mini4"))]
             core::hint::spin_loop();
             continue;
         };
@@ -197,6 +200,12 @@ pub fn run(platform: &mut KernelPlatform) -> bool {
     drop(loading);
     prof.record_model_load(bytes.len() as u64, clock.now_ns().saturating_sub(load_t0));
     let backend = Aarch64::new(platform.info.cpu_features);
+    #[cfg(feature = "ipad-mini4")]
+    let backend = crate::board::gpu::share::WithGpu::new(backend);
+    #[cfg(any(feature = "alioth", feature = "ipad-mini4"))]
+    if crate::bootarg_mode(platform.bootargs()) == Some("work") {
+        return crate::work_mode::run(platform, &gguf, &model, &backend);
+    }
     converse(platform, prof, &gguf, &model, &backend, false)
 }
 
@@ -394,6 +403,22 @@ pub(crate) fn converse(
         );
     }
     let pool: &dyn WorkerPool = &platform.workers;
+    #[cfg(feature = "op-profile")]
+    let now = || clock.now_ns();
+    #[cfg(feature = "op-profile")]
+    let ops = platform
+        .bootargs()
+        .is_some_and(|a| a.split_whitespace().any(|t| t == "bmllm.ops=on"))
+        .then(|| {
+            let tensors = gguf.tensors().iter().map(|t| (t.name, t.data));
+            gpu_offload::Profile::new(backend, &now, None, tensors)
+        });
+    #[cfg(feature = "op-profile")]
+    let rounds = ops.as_ref().map(|p| p.pool(pool));
+    #[cfg(feature = "op-profile")]
+    let pool: &dyn WorkerPool = rounds.as_ref().map_or(pool, |r| r);
+    #[cfg(feature = "op-profile")]
+    let backend: &dyn Backend = ops.as_ref().map_or(backend, |p| p);
     let sampler = SamplerConfig {
         temperature,
         top_k: 40,
@@ -642,6 +667,19 @@ pub(crate) fn converse(
         }
         let decode_ns = clock.now_ns().saturating_sub(d0);
         prof.add_decode(generated.saturating_sub(1) as u32, decode_ns);
+        #[cfg(feature = "op-profile")]
+        if let Some(ops) = &ops {
+            println!("BMLLM: bmprof run system=metal workers={}", pool.workers());
+            let phases = [
+                (compute::Phase::Prefill, prefilled, prefill_ns),
+                (
+                    compute::Phase::Decode,
+                    generated.saturating_sub(1),
+                    decode_ns,
+                ),
+            ];
+            ops.report(&phases, &mut |line| println!("BMLLM: {}", line));
+        }
         println!();
         // A reply cut inside its reasoning is committed with the think block
         // closed, as the template would have it (discard/reset clear this).

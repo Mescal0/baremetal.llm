@@ -160,6 +160,8 @@ pub mod probe;
 #[cfg(target_arch = "aarch64")]
 mod q4_1;
 #[cfg(target_arch = "aarch64")]
+mod q4_rows;
+#[cfg(target_arch = "aarch64")]
 mod ternary;
 #[cfg(target_arch = "aarch64")]
 pub mod tq1_bench;
@@ -219,10 +221,11 @@ impl Backend for Aarch64 {
 
     fn wants_wide_rows(&self, w: &WeightMatrix<'_>) -> bool {
         #[cfg(target_arch = "aarch64")]
-        return x4_interleaved()
-            && self.dotprod()
-            && matches!(w.ty(), GgmlType::Q4_0x4 | GgmlType::Q8_0x4)
-            && x4_il::fits(w.cols());
+        return self.neon() && w.ty() == GgmlType::Q4_0r4
+            || x4_interleaved()
+                && self.dotprod()
+                && matches!(w.ty(), GgmlType::Q4_0x4 | GgmlType::Q8_0x4)
+                && x4_il::fits(w.cols());
         #[cfg(not(target_arch = "aarch64"))]
         {
             let _ = w;
@@ -306,6 +309,12 @@ impl Backend for Aarch64 {
                         return;
                     }
                     // Without DotProd: scalar gather path (same results).
+                }
+                GgmlType::Q4_0r4 => {
+                    let xq = x.q8.expect("quantized matvec requires q8 activation");
+                    // SAFETY: `neon` is set; the kernel checks the shapes.
+                    unsafe { q4_rows::matmul(w, xq, 1, rows, out) };
+                    return;
                 }
                 GgmlType::Q8_0x4 => {
                     if self.dotprod() {
@@ -701,8 +710,13 @@ impl Backend for Aarch64 {
         assert!(out.len() >= s);
         #[cfg(target_arch = "aarch64")]
         if self.neon() {
+            let step = if self.dotprod() {
+                neon::delta_net_step::<false>
+            } else {
+                neon::delta_net_step::<true>
+            };
             // SAFETY: `neon` is set and shapes were validated above.
-            unsafe { neon::delta_net_step(state, q, k, v, beta, gate, delta, out) };
+            unsafe { step(state, q, k, v, beta, gate, delta, out) };
             return;
         }
         compute::delta_net_step_scalar(state, q, k, v, beta, gate, delta, out);
@@ -851,6 +865,12 @@ pub fn matmul(
                 return;
             }
             GgmlType::Q4_0x4 => {}
+            GgmlType::Q4_0r4 => {
+                let q = xq.expect("quantized matmul requires q8 activations");
+                // SAFETY: `neon` is set; the kernel checks the shapes.
+                unsafe { q4_rows::matmul(w, q, tokens, rows, out) };
+                return;
+            }
             GgmlType::Q8_0x4 if backend.dotprod() => {
                 let q = xq.expect("quantized matmul requires q8 activations");
                 // SAFETY: `neon` + `dotprod` are set; shapes validated above.
@@ -1074,8 +1094,8 @@ pub fn attention_head_f16(
     #[cfg(not(target_arch = "aarch64"))]
     let _ = backend;
     #[cfg(target_arch = "aarch64")]
-    if backend.fp16() && kv_len > 0 {
-        // SAFETY: `neon` and `fp16` are set and shapes are validated above.
+    if backend.neon() && kv_len > 0 {
+        // SAFETY: `neon` is set and shapes are validated above.
         unsafe {
             if gemm_attention() && neon::gemm_takes(head_dim) {
                 neon::attention_f16_gemm_one(q, k, v, kv_len, head_dim, scale, scores, out);
@@ -1128,8 +1148,8 @@ pub fn attention_head_f16_batch(
         return;
     }
     #[cfg(target_arch = "aarch64")]
-    if backend.fp16() {
-        // SAFETY: `neon` and `fp16` are set and shapes are validated above.
+    if backend.neon() {
+        // SAFETY: `neon` is set and shapes are validated above.
         unsafe {
             neon::attention_head_f16_batch(
                 n,

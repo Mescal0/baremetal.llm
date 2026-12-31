@@ -21,6 +21,16 @@ development phase.
   are PHYSICAL VERIFIED on POCO F3; `hybrid`, which adds factual memory in the Android app and is the same as `horizon` elsewhere, is HOST TESTED and was not measured with a model.
   No mode makes a model understand more than it was trained for ([report](docs/phase72/README.md)).
 
+- iPad mini 4 (Apple A8): the app on its own screen with touch, both cores, battery and temperature control, started from
+  memory only ([guide](docs/IPAD-MINI4.md)). Qwen3.5 0.8B answers with about 15 tokens per second. PHYSICAL VERIFIED on one
+  iPad. Its GPU runs with a driver of our own and gives correct products, but no more speed; it is off by default.
+  It charges at 500 mA from a computer (`bmllm.charge=off` turns that off).
+
+- Several devices, one AI ([how to](tools/devices/README.md)): an iPad mini 4, an Android phone and a Mac share questions,
+  or each holds some layers of one model, which can be larger than the memory of one. All pairs give the same bits as the
+  whole model, and the others go on when a device is lost. The phone takes part under Android or, started from memory,
+  without it (`bmllm.mode=work`). PHYSICAL VERIFIED on one iPad and one POCO F3.
+
 - The OpenAI-compatible API has a switch on the CONFIG screen and the web page, a key that can outlive a restart by its
   fingerprint, and a switch and key of its own for Wi-Fi ([how to](docs/API.md)). It takes more of the standard's settings
   and calls from web pages. PHYSICAL VERIFIED on POCO F3 over USB, tool calls included, and over Wi-Fi.
@@ -58,6 +68,9 @@ development phase.
 
 ### Changed
 
+- Chips without the dot product instructions run Q4_0 and Q8_0 models about twice as fast, with the same tokens. On an
+  iPad mini 4 (Apple A8, Linux from RAM) Qwen3.5 0.8B Q4_0 writes 16.6 instead of 6.4 tok/s
+  ([details](docs/kernels.md#chips-without-dot-product)).
 - Reading a long prompt with a 16-bit K/V cache is 14 % faster at 2,048 tokens
   on the POCO F3 under Android, level with llama.cpp there. Its last bits differ
   from before; `BMLLM_ATTN=shared` brings the earlier kernel back. See

@@ -241,7 +241,7 @@ app_screens() {
         cargo test -p platform-hosted --features apps
 }
 stage "app screens" app_screens
-stage "platform host tests" bash -c 'cd platform/qemu-virt && cargo test --quiet && cd ../alioth && cargo test --quiet'
+stage "platform host tests" bash -c 'cd platform/qemu-virt && cargo test --quiet && cd ../alioth && cargo test --quiet && cd ../ipad-mini4 && cargo test --quiet'
 stage "version consistency" tools/release/check-version.sh
 release_tool_tests() {
     local t

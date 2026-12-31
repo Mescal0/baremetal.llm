@@ -761,6 +761,8 @@ pub struct App {
     pub(crate) chat: ChatState,
     pub(crate) now_ns: u64,
     pub(crate) temp_mc: Option<i32>,
+    /// The battery in percent, and whether it charges.
+    pub(crate) battery: Option<(u8, bool)>,
     pub(crate) engine_active: bool,
     pub(crate) stats: EngineStats,
     pub(crate) active_config: Option<EngineConfig>,
@@ -1026,6 +1028,7 @@ impl App {
             },
             now_ns: 0,
             temp_mc,
+            battery: None,
             engine_active: false,
             stats,
             active_config,
@@ -2522,6 +2525,24 @@ impl App {
         if self.heat != heat {
             self.heat = heat;
             self.dirty_full |= self.screen == Screen::System;
+        }
+    }
+
+    /// The minutes without input before the screen dims, until someone sets
+    /// others: for a board whose screen costs the same in black.
+    pub fn suggest_screen_minutes(&mut self, minutes: u32) {
+        if self.settings.screen_minutes == 0 {
+            self.settings.screen_minutes = minutes;
+        }
+    }
+
+    /// The battery in percent and whether it charges, for the top line; a
+    /// board without a gauge leaves it out.
+    pub fn set_battery(&mut self, battery: Option<(u8, bool)>) {
+        if self.battery != battery {
+            self.battery = battery;
+            self.mark_status();
+            self.mark_chat_metrics();
         }
     }
 
@@ -6627,6 +6648,21 @@ mod tests {
         let notice2 = app2.thermal_notice().unwrap();
         assert!(!notice2.contains("cooling"));
         assert!(notice2.starts_with("pacing 3 s"));
+    }
+
+    #[test]
+    fn the_battery_stands_beside_the_temperature() {
+        let mut app = App::new(AppConfig::new(
+            platform(),
+            Box::new(FakeEngine::new(&[])),
+            Box::new(FakeBench::new()),
+        ));
+        app.temp_mc = Some(37_800);
+        assert_eq!(crate::screens::condition(&app), "37.8C");
+        app.set_battery(Some((81, true)));
+        assert_eq!(crate::screens::condition(&app), "37.8C  81%+");
+        app.set_battery(Some((80, false)));
+        assert_eq!(crate::screens::condition(&app), "37.8C  80%");
     }
 
     #[test]

@@ -26,6 +26,7 @@ use inference_core::managed::ContextHost;
 use inference_core::{KvType, Model, NoHook, Session, SessionOptions};
 use model_format::{Gguf, Limits, MetaValue};
 use platform_api::{Clock, WorkerPool};
+use platform_hosted::disk_io::disk_bytes;
 use platform_hosted::{detect_cpu_features, FsFileStore, HostClock, ThreadPool};
 use tokenizer::Tokenizer;
 
@@ -52,6 +53,8 @@ pub struct Flags {
     pub settings: Vec<(Setting, String)>,
     pub experimental: bool,
     pub dir: Option<PathBuf>,
+    /// Lab only: page files are kept out of the file cache of macOS.
+    pub uncached: bool,
 }
 
 impl Flags {
@@ -211,6 +214,27 @@ fn kv_codec(kv: KvType) -> compute::kv::KvCodec {
     }
 }
 
+/// `uncached`: every page read comes from the disk, to measure that. Chats keep
+/// the system's file cache, which is faster and gives way when memory is short.
+fn page_files(dir: &Path, uncached: bool) -> FsFileStore {
+    let files = FsFileStore::new(dir);
+    if uncached {
+        files.uncached()
+    } else {
+        files
+    }
+}
+
+type DiskBytes = Result<(u64, u64), &'static str>;
+
+fn moved(
+    after: DiskBytes,
+    before: DiskBytes,
+    side: fn((u64, u64)) -> u64,
+) -> Result<u64, &'static str> {
+    Ok(side(after?).saturating_sub(side(before?)))
+}
+
 /// `Auto` becomes what the policy picks for an empty history.
 fn resolve(
     flags: &Flags,
@@ -287,13 +311,16 @@ pub fn open_with<'m, 'a>(
             let own = root.join(format!("pages-{}", std::process::id()));
             std::fs::create_dir_all(&own)
                 .map_err(|e| format!("cannot create {}: {e}", own.display()))?;
-            let store =
-                FilePageStore::new(FsFileStore::new(&own), "pages", config.params.cold_budget)
-                    .map_err(|e| format!("page store: {e}"))?
-                    .with_write_budget(
-                        config.params.write_budget_per_mtok,
-                        config.params.page_tokens,
-                    );
+            let store = FilePageStore::new(
+                page_files(&own, flags.uncached),
+                "pages",
+                config.params.cold_budget,
+            )
+            .map_err(|e| format!("page store: {e}"))?
+            .with_write_budget(
+                config.params.write_budget_per_mtok,
+                config.params.page_tokens,
+            );
             dir = Some(PageDir(own));
             Some(Box::new(store))
         }
@@ -507,6 +534,7 @@ usage:
           object a line with `index`, `input`, `answer_prefix` and `max_gen`;
           the answers go to PREFIX-MODE.jsonl and are not scored here)
           [--stability] (memory and finiteness over random tokens; no recall)
+          [--uncached] (pages in files are read from the disk each time; macOS)
           and the context flags of `bmllm run`
 The workloads are this project's own, not RULER or LongBench; for RULER's\nown data see tools/context/ruler.py.";
 
@@ -643,6 +671,8 @@ fn parse(args: &[String]) -> Result<Option<LabOpts>, String> {
             "--min-recall" => o.best.min_recall = Some(number(a, &take()?)?),
             "--min-decode-tok-s" => o.best.min_decode_tok_s = Some(number(a, &take()?)?),
             "--stability" => o.stability = true,
+            "--uncached" if cfg!(target_os = "macos") => o.flags.uncached = true,
+            "--uncached" => return Err("--uncached works on macOS only".into()),
             other => {
                 if !o.flags.flag(other, &mut take)? {
                     return Err(format!("unknown context-lab option: {other}\n{USAGE}"));
@@ -898,6 +928,7 @@ impl<'m, 'a> Lab<'_, 'm, 'a> {
     ) -> Result<(), String> {
         ALLOC.reset_peak();
         let baseline = ALLOC.live_bytes();
+        let disk_before = disk_bytes();
         let (mut session, opened) = open(self.model, &self.o.flags, &self.want(mode, length))?;
         let session = &mut session;
         r.config = settings(&opened.config);
@@ -988,6 +1019,9 @@ impl<'m, 'a> Lab<'_, 'm, 'a> {
         self.latencies(&mut latencies, r);
         r.peak_heap_bytes = Ok(ALLOC.peak_bytes().saturating_sub(baseline));
         r.process_peak_rss_bytes = peak_rss();
+        let io = disk_bytes();
+        r.disk_read_bytes = moved(io, disk_before, |b| b.0);
+        r.disk_written_bytes = moved(io, disk_before, |b| b.1);
         Ok(())
     }
 
@@ -1060,6 +1094,7 @@ impl<'m, 'a> Lab<'_, 'm, 'a> {
     ) -> Result<(), String> {
         ALLOC.reset_peak();
         let baseline = ALLOC.live_bytes();
+        let disk_before = disk_bytes();
         let (mut session, opened) = open(self.model, &self.o.flags, &self.want(mode, length + 64))?;
         let session = &mut session;
         r.config = settings(&opened.config);
@@ -1094,6 +1129,9 @@ impl<'m, 'a> Lab<'_, 'm, 'a> {
         self.latencies(&mut latencies, r);
         r.peak_heap_bytes = Ok(ALLOC.peak_bytes().saturating_sub(baseline));
         r.process_peak_rss_bytes = peak_rss();
+        let io = disk_bytes();
+        r.disk_read_bytes = moved(io, disk_before, |b| b.0);
+        r.disk_written_bytes = moved(io, disk_before, |b| b.1);
         Ok(())
     }
 }

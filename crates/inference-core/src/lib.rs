@@ -59,7 +59,7 @@ pub mod kbench;
 mod lfm3;
 mod math;
 mod shard;
-pub use shard::ShardInput;
+pub use shard::{ShardInput, ShardRows};
 pub mod memory;
 pub mod moe;
 pub mod mtp;
@@ -74,7 +74,9 @@ mod qwen35;
 pub mod weights;
 pub use weights::WeightRef;
 pub mod repack;
-pub use repack::{repack_kx4, repack_q4_0x4, repack_q8_0x4, KRepacked, Q4x4Repacked, Q8x4Repacked};
+pub use repack::{
+    repack_kx4, repack_q4_0r4, repack_q4_0x4, repack_q8_0x4, KRepacked, Q4x4Repacked, Q8x4Repacked,
+};
 pub mod managed;
 pub mod managed_session;
 pub mod sampler;
@@ -3317,6 +3319,7 @@ fn eligible_weight_request(
         | GgmlType::Q4_0
         | GgmlType::Q4_1
         | GgmlType::Q4_0x4
+        | GgmlType::Q4_0r4
         | GgmlType::Q8_0x4
         | GgmlType::Q4_K
         | GgmlType::Q5_K
@@ -5623,6 +5626,7 @@ fn weight_contract_reason(
         | GgmlType::Q4_0
         | GgmlType::Q4_1
         | GgmlType::Q4_0x4
+        | GgmlType::Q4_0r4
         | GgmlType::Q8_0x4
         | GgmlType::Q4_K
         | GgmlType::Q5_K
@@ -8317,11 +8321,11 @@ fn split_rows(
     // original single-token decode tile unchanged (fit = 64).
     // A kernel that interleaves the activations once a call gets more rows
     // a call, at the price of a larger buffer on the worker's stack.
-    let wide = tokens > 1 && kernel.wants_wide_rows(w);
-    let tile_f32 = if tokens == 1 {
-        64
-    } else if wide {
+    let wide = kernel.wants_wide_rows(w) && (tokens > 1 || w.ty() == GgmlType::Q4_0r4);
+    let tile_f32 = if wide {
         WIDE_TILE_F32
+    } else if tokens == 1 {
+        64
     } else {
         MAX_PREFILL_BATCH * ROW_GROUP
     };
@@ -10319,8 +10323,11 @@ impl<'m, 'a> Session<'m, 'a> {
         let kv_cache = &mut ls.kv;
         let graphs = &mut ls.graphs[0];
 
-        if let Some(row) = residual {
-            x[..d].copy_from_slice(row);
+        if let Some(rows) = residual {
+            x.get_mut(..c * d)
+                .filter(|x| x.len() == rows.len())
+                .ok_or_else(graph_error)?
+                .copy_from_slice(rows);
         } else {
             let token_embd = *model.token_embd.resident().ok_or_else(graph_error)?;
             let mut embed_exec = LlamaEmbedExecutor {

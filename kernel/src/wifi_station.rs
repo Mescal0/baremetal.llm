@@ -211,7 +211,10 @@ impl Station {
                 true => Ok(api),
                 false => Err(()),
             };
-            println!("BMLLM: WIFI api {}", if self.api == Ok(true) { "on" } else { "off" });
+            println!(
+                "BMLLM: WIFI api {}",
+                if self.api == Ok(true) { "on" } else { "off" }
+            );
             self.tell_ms = 0;
         }
         let on = app.wifi_page_wanted();

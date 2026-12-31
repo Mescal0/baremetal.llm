@@ -47,6 +47,7 @@ telemetry.workspace = true
 context-memory = { path = "../../crates/context-memory" }
 context-lab = { path = "../../crates/context-lab" }
 openai-api = { path = "../../crates/openai-api" }
+device-worker = { path = "../../crates/device-worker" }
 persist.workspace = true
 gpu-offload = { path = "../../crates/gpu-offload" }
 kgsl = { path = "../../crates/kgsl" }
